@@ -1,6 +1,6 @@
 # lord_of_the_bots
 
-### MCU
+### [MCU](https://cdn.shopify.com/s/files/1/0705/1755/5499/files/LoR_Core_V3_Engineering_Datasheet_1.pdf?v=1787775063)
 
 Buttons A to D are reprogrammable.
 
