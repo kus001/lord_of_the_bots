@@ -5,7 +5,7 @@
 //   Start ........ arm (sticks must be centred)       Share/View/Select ... disarm
 //   Left stick ... forward / backward                 Right stick ......... turn
 //   RT ........... V flipper OPEN                      RB .................. V flipper CLOSE
-//   LT ........... flat plate OPEN                     LB .................. flat plate CLOSE
+//   LT / LB ...... flat plate open / close (OFF while PLATE_LOCKED_CLOSED = true)
 //   Y ............ boost on/off   A ... slow on/off    D-pad up/down ....... speed limit
 //
 // The servos and motors are powered by the BATTERY (V+). On USB alone they get NO power and will not move.
@@ -39,6 +39,9 @@ constexpr int BOOST_CAP = 100, SLOW_CAP = 40;   // Y = boost, A = slow
 // servo goes slack and can't jitter. It wakes up again on the next open/close command.
 // Set false if the mechanism falls or springs back when the servo is slack.
 constexpr bool PLATE_RELEASE_WHEN_IDLE = true;   // ports 8 + 9 (the back servos)
+// true = the back flap (ports 8 + 9) is LOCKED CLOSED: it closes once at power-up, then the servos go slack and
+// LT / LB do nothing. Disarm / disconnect keep it closed too. Set false to use the flap again.
+constexpr bool PLATE_LOCKED_CLOSED = true;
 constexpr bool V_RELEASE_WHEN_IDLE = false;      // ports 10 + 11
 // --- Sticks ---
 constexpr bool INVERT_THROTTLE = true;          // forward/backward wrong way round? flip this
@@ -137,7 +140,7 @@ struct Flipper {
   bool busy() { return goal != now || (uint32_t)(millis() - movedAt) < FLIPPER_SETTLE_MS; }
 };
 Flipper V     = {V_LEFT_PORT, V_RIGHT_PORT, V_RIGHT_INVERTED, V_LEFT_TRIM_DEG, V_RIGHT_TRIM_DEG, V_CLOSED_DEG, V_OPEN_DEG, V_START_DEG, V_SPEED_PCT, 0, 0, -1, 0, V_RELEASE_WHEN_IDLE, false};
-Flipper PLATE = {PLATE_LEFT_PORT, PLATE_RIGHT_PORT, PLATE_RIGHT_INVERTED, PLATE_LEFT_TRIM_DEG, PLATE_RIGHT_TRIM_DEG, PLATE_CLOSED_DEG, PLATE_OPEN_DEG, PLATE_START_DEG, PLATE_SPEED_PCT, 0, 0, -1, 0, PLATE_RELEASE_WHEN_IDLE, false};
+Flipper PLATE = {PLATE_LEFT_PORT, PLATE_RIGHT_PORT, PLATE_RIGHT_INVERTED, PLATE_LEFT_TRIM_DEG, PLATE_RIGHT_TRIM_DEG, PLATE_CLOSED_DEG, PLATE_OPEN_DEG, PLATE_LOCKED_CLOSED ? PLATE_CLOSED_DEG : PLATE_START_DEG, PLATE_SPEED_PCT, 0, 0, -1, 0, PLATE_RELEASE_WHEN_IDLE, false};
 
 uint32_t servoLastMs = 0;
 void updateFlippers() {
@@ -228,8 +231,10 @@ void handleController() {
 
   if (rtNew) { V.command(1); Serial.println("V OPEN"); }
   if (btnNew & BUTTON_SHOULDER_R) { V.command(0); Serial.println("V CLOSE"); }
-  if (ltNew) { PLATE.command(1); Serial.println("PLATE OPEN"); }
-  if (btnNew & BUTTON_SHOULDER_L) { PLATE.command(0); Serial.println("PLATE CLOSE"); }
+  if (!PLATE_LOCKED_CLOSED) {                             // flap locked closed -> LT / LB ignored
+    if (ltNew) { PLATE.command(1); Serial.println("PLATE OPEN"); }
+    if (btnNew & BUTTON_SHOULDER_L) { PLATE.command(0); Serial.println("PLATE CLOSE"); }
+  }
 
   int limit = activeCap();
   if (V.busy() || PLATE.busy()) {           // a flipper is moving: limit the wheels to save power
