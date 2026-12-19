@@ -21,7 +21,9 @@ constexpr bool V_RIGHT_INVERTED = true;                      // the right servo 
 constexpr bool PLATE_RIGHT_INVERTED = true;
 // --- Angles in degrees (0..180). V: 0 = closed, 180 = open (down on the floor). Plate: 180 = closed, 0 = open. ---
 constexpr int V_CLOSED_DEG = 0,  V_OPEN_DEG = 180,  V_START_DEG = 90;
-constexpr int PLATE_CLOSED_DEG = 180, PLATE_OPEN_DEG = 0, PLATE_START_DEG = 90;
+// PLATE_CLOSED_DEG is 160, not 180: at 180 the flap hits its stop before the servo gets there, so the servo
+// stalls and jitters. If the flap doesn't close fully, raise it 5 at a time; if it still buzzes when closed, lower it.
+constexpr int PLATE_CLOSED_DEG = 160, PLATE_OPEN_DEG = 0, PLATE_START_DEG = 90;
 // --- Speeds ---
 constexpr int V_SPEED_PCT = 100;                // V flipper speed, 1..100 % (100 = as fast as the servo goes)
 constexpr int PLATE_SPEED_PCT = 10;             // flat plate speed, 1..100 % (10 = about 3 s for a full swing)
@@ -135,6 +137,7 @@ Flipper PLATE = {PLATE_LEFT_PORT, PLATE_RIGHT_PORT, PLATE_RIGHT_INVERTED, PLATE_
 
 uint32_t servoLastMs = 0;
 void updateFlippers() {
+  if ((uint32_t)(millis() - servoLastMs) < 20) return;   // one servo update per 20 ms PWM frame: smooth slow moves
   uint32_t t = millis(); float dt = min((t - servoLastMs) / 1000.0f, 0.1f); servoLastMs = t;
   bool quiet = (uint32_t)(t - lastWheelMs) >= WHEELS_STOPPED_MS;
   V.update(dt, quiet); PLATE.update(dt, quiet);
