@@ -32,11 +32,18 @@ constexpr int BOOST_CAP = 100, SLOW_CAP = 40;   // Y = boost, A = slow
 constexpr bool INVERT_THROTTLE = true;          // forward/backward wrong way round? flip this
 constexpr bool INVERT_STEERING = true;          // left/right wrong way round? flip this
 constexpr int DEADZONE = 7;                     // stick dead zone in %
+// --- Back motors (ports 3 and 6) ---
+// They are not used for driving, only for retracting / expanding the bot, so they are taken out of
+// the wheel groups. true  = no signal at all (pin held low): the motor or servo goes slack and cannot jitter.
+//                       false = hold a steady pulse of BACK_HOLD_US (1500 = neutral/stop or servo centre).
+constexpr bool BACK_PORTS_SIGNAL_OFF = true;
+constexpr int BACK_HOLD_US = 1500;
 // ========================================================
 
-// Port -> pin on the board (index = port number). Ports 1-3 left wheels, 4-6 right wheels.
+// Port -> pin on the board (index = port number). Ports 1-2 left wheels, 4-5 right wheels, 3 + 6 back motors.
 constexpr uint8_t PORT_PIN[] = {0, 32, 25, 26, 27, 14, 12, 13, 15, 2, 4, 22, 21};
-constexpr uint8_t LEFT_WHEELS[] = {1, 2, 3}, RIGHT_WHEELS[] = {4, 5, 6};
+constexpr uint8_t LEFT_WHEELS[] = {1, 2}, RIGHT_WHEELS[] = {4, 5};   // front + middle wheels drive
+constexpr uint8_t BACK_PORTS[] = {3, 6};                              // back motors: never driven by the sticks
 constexpr uint8_t USER_SW = 36, VIN_SENSE = 34;
 constexpr uint8_t PWM_BITS = 16;
 constexpr uint32_t PWM_MAX = (1UL << PWM_BITS) - 1;
@@ -63,7 +70,7 @@ void attachPort(uint8_t p) {
 #endif
   if (!attached[p]) { pwmOK = false; Serial.printf("PWM attach failed on port %u\n", p); }
 }
-void pulseUs(uint8_t p, int us) {
+void pulseUs(uint8_t p, int us) {                      // us = 0 -> pin held low, no pulses
   if (!attached[p]) return;
   uint32_t duty = ((uint32_t)us * PWM_MAX + 10000) / 20000;
 #if ESP_ARDUINO_VERSION_MAJOR >= 3
@@ -226,6 +233,7 @@ void setup() {
   for (uint8_t p : LEFT_WHEELS) attachPort(p);
   for (uint8_t p : RIGHT_WHEELS) attachPort(p);
   for (uint8_t p = 7; p <= 11; p++) attachPort(p);
+  for (uint8_t p : BACK_PORTS) { attachPort(p); pulseUs(p, BACK_PORTS_SIGNAL_OFF ? 0 : BACK_HOLD_US); }   // fixed, never changes
   drive(0, 0);
   for (uint8_t p = 7; p <= 11; p++) servoWrite(p, 90);                // any unused servo port holds 90 degrees
   homeFlippers(); V.now = V.goal; PLATE.now = PLATE.goal; V.write(); PLATE.write();   // flippers start at their start position
