@@ -19,6 +19,10 @@ constexpr uint8_t V_LEFT_PORT = 10,  V_RIGHT_PORT = 11;      // V flipper servos
 constexpr uint8_t PLATE_LEFT_PORT = 8, PLATE_RIGHT_PORT = 9; // flat plate servos
 constexpr bool V_RIGHT_INVERTED = true;                      // the right servo is mounted as the mirror image
 constexpr bool PLATE_RIGHT_INVERTED = true;
+// Trim (degrees, + or -) added to ONE servo of a pair. Two servos on the same hinge must agree exactly, or they
+// fight each other and jitter. If one side buzzes, nudge its trim 3-5 degrees at a time until the buzz stops.
+constexpr int V_LEFT_TRIM_DEG = 0, V_RIGHT_TRIM_DEG = 0;
+constexpr int PLATE_LEFT_TRIM_DEG = 0, PLATE_RIGHT_TRIM_DEG = 0;
 // --- Angles in degrees (0..180). V: 0 = closed, 180 = open (down on the floor). Plate: 180 = closed, 0 = open. ---
 constexpr int V_CLOSED_DEG = 0,  V_OPEN_DEG = 180,  V_START_DEG = 90;
 // PLATE_CLOSED_DEG is 160, not 180: at 180 the flap hits its stop before the servo gets there, so the servo
@@ -99,7 +103,7 @@ void servoWrite(uint8_t port, float deg) {
 }
 // All functions live INSIDE the struct on purpose: the Arduino IDE's auto-prototypes break on functions that take a struct.
 struct Flipper {
-  uint8_t leftPort, rightPort; bool rightInverted;
+  uint8_t leftPort, rightPort; bool rightInverted; int leftTrim, rightTrim;
   int closedDeg, openDeg, startDeg, speedPct;
   float now, goal;                                      // logical angle in degrees
   int8_t cmd;                                           // -1 = start position, 0 = closed, 1 = open
@@ -107,8 +111,8 @@ struct Flipper {
   bool releaseWhenIdle, released;
 
   void write() {
-    servoWrite(leftPort, now);
-    servoWrite(rightPort, rightInverted ? 180 - now : now);
+    servoWrite(leftPort, now + leftTrim);
+    servoWrite(rightPort, (rightInverted ? 180 - now : now) + rightTrim);
   }
   void command(int8_t c) {
     cmd = c;
@@ -132,8 +136,8 @@ struct Flipper {
   }
   bool busy() { return goal != now || (uint32_t)(millis() - movedAt) < FLIPPER_SETTLE_MS; }
 };
-Flipper V     = {V_LEFT_PORT, V_RIGHT_PORT, V_RIGHT_INVERTED, V_CLOSED_DEG, V_OPEN_DEG, V_START_DEG, V_SPEED_PCT, 0, 0, -1, 0, V_RELEASE_WHEN_IDLE, false};
-Flipper PLATE = {PLATE_LEFT_PORT, PLATE_RIGHT_PORT, PLATE_RIGHT_INVERTED, PLATE_CLOSED_DEG, PLATE_OPEN_DEG, PLATE_START_DEG, PLATE_SPEED_PCT, 0, 0, -1, 0, PLATE_RELEASE_WHEN_IDLE, false};
+Flipper V     = {V_LEFT_PORT, V_RIGHT_PORT, V_RIGHT_INVERTED, V_LEFT_TRIM_DEG, V_RIGHT_TRIM_DEG, V_CLOSED_DEG, V_OPEN_DEG, V_START_DEG, V_SPEED_PCT, 0, 0, -1, 0, V_RELEASE_WHEN_IDLE, false};
+Flipper PLATE = {PLATE_LEFT_PORT, PLATE_RIGHT_PORT, PLATE_RIGHT_INVERTED, PLATE_LEFT_TRIM_DEG, PLATE_RIGHT_TRIM_DEG, PLATE_CLOSED_DEG, PLATE_OPEN_DEG, PLATE_START_DEG, PLATE_SPEED_PCT, 0, 0, -1, 0, PLATE_RELEASE_WHEN_IDLE, false};
 
 uint32_t servoLastMs = 0;
 void updateFlippers() {
