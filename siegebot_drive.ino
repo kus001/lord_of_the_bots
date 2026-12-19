@@ -30,7 +30,7 @@ constexpr int V_CLOSED_DEG = 0,  V_OPEN_DEG = 180,  V_START_DEG = 90;
 constexpr int PLATE_CLOSED_DEG = 160, PLATE_OPEN_DEG = 0, PLATE_START_DEG = 90;
 // --- Speeds ---
 constexpr int V_SPEED_PCT = 100;                // V flipper speed, 1..100 % (100 = as fast as the servo goes)
-constexpr int PLATE_SPEED_PCT = 10;             // flat plate speed, 1..100 % (10 = about 3 s for a full swing)
+constexpr int PLATE_SPEED_PCT = 40;             // flat plate speed, 1..100 % (40 = under 1 s; slower makes the servos stutter while lifting the lid)
 constexpr int WHEELS_WHILE_FLIPPING_PCT = 30;   // wheel limit while a flipper moves (protects against power dips); 0 = wheels stop
 constexpr int START_CAP = 30;                   // wheel limit at power-up in % (D-pad up/down changes it)
 constexpr int BOOST_CAP = 100, SLOW_CAP = 40;   // Y = boost, A = slow
