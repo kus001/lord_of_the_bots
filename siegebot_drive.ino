@@ -5,7 +5,7 @@
 //   Start ........ arm (sticks must be centred)       Share/View/Select ... disarm
 //   Left stick ... forward / backward                 Right stick ......... turn
 //   RT ........... V flipper OPEN                      RB .................. V flipper CLOSE
-//   LT / LB ...... flat plate open / close (OFF while PLATE_LOCKED_CLOSED = true)
+//   LT / LB ...... flat plate open / close (OFF while PLATE_BLOCKED = true)
 //   Y ............ boost on/off   A ... slow on/off    D-pad up/down ....... speed limit
 //
 // The servos and motors are powered by the BATTERY (V+). On USB alone they get NO power and will not move.
@@ -19,30 +19,18 @@ constexpr uint8_t V_LEFT_PORT = 10,  V_RIGHT_PORT = 11;      // V flipper servos
 constexpr uint8_t PLATE_LEFT_PORT = 8, PLATE_RIGHT_PORT = 9; // flat plate servos
 constexpr bool V_RIGHT_INVERTED = true;                      // the right servo is mounted as the mirror image
 constexpr bool PLATE_RIGHT_INVERTED = true;
-// Trim (degrees, + or -) added to ONE servo of a pair. Two servos on the same hinge must agree exactly, or they
-// fight each other and jitter. If one side buzzes, nudge its trim 3-5 degrees at a time until the buzz stops.
-constexpr int V_LEFT_TRIM_DEG = 0, V_RIGHT_TRIM_DEG = 0;
-constexpr int PLATE_LEFT_TRIM_DEG = 0, PLATE_RIGHT_TRIM_DEG = 0;
+// true = flat plate pins (ports 8 + 9) are BLOCKED: never any signal (pins held low), servos slack, LT / LB ignored.
+// Close the plate by hand before power-up. false = plate works normally again.
+constexpr bool PLATE_BLOCKED = true;
 // --- Angles in degrees (0..180). V: 0 = closed, 180 = open (down on the floor). Plate: 180 = closed, 0 = open. ---
 constexpr int V_CLOSED_DEG = 0,  V_OPEN_DEG = 180,  V_START_DEG = 90;
-// PLATE_CLOSED_DEG is 160, not 180: at 180 the flap hits its stop before the servo gets there, so the servo
-// stalls and jitters. If the flap doesn't close fully, raise it 5 at a time; if it still buzzes when closed, lower it.
-constexpr int PLATE_CLOSED_DEG = 160, PLATE_OPEN_DEG = 0, PLATE_START_DEG = 90;
+constexpr int PLATE_CLOSED_DEG = 180, PLATE_OPEN_DEG = 0, PLATE_START_DEG = 90;
 // --- Speeds ---
 constexpr int V_SPEED_PCT = 100;                // V flipper speed, 1..100 % (100 = as fast as the servo goes)
-constexpr int PLATE_SPEED_PCT = 40;             // flat plate speed, 1..100 % (40 = under 1 s; slower makes the servos stutter while lifting the lid)
+constexpr int PLATE_SPEED_PCT = 10;             // flat plate speed, 1..100 % (10 = about 3 s for a full swing)
 constexpr int WHEELS_WHILE_FLIPPING_PCT = 30;   // wheel limit while a flipper moves (protects against power dips); 0 = wheels stop
 constexpr int START_CAP = 30;                   // wheel limit at power-up in % (D-pad up/down changes it)
 constexpr int BOOST_CAP = 100, SLOW_CAP = 40;   // Y = boost, A = slow
-// --- Stop the servos buzzing/jittering when they are not moving ---
-// true = once the flipper has reached its position, its servo signal is switched off (pin held low), so the
-// servo goes slack and can't jitter. It wakes up again on the next open/close command.
-// Set false if the mechanism falls or springs back when the servo is slack.
-constexpr bool PLATE_RELEASE_WHEN_IDLE = true;   // ports 8 + 9 (the back servos)
-// true = the back flap pins (ports 8 + 9) are BLOCKED: they never get any signal (pins held low), the servos stay
-// slack, and LT / LB do nothing. Close the flap by hand before power-up. Set false to use the flap again.
-constexpr bool PLATE_LOCKED_CLOSED = true;
-constexpr bool V_RELEASE_WHEN_IDLE = false;      // ports 10 + 11
 // --- Sticks ---
 constexpr bool INVERT_THROTTLE = true;          // forward/backward wrong way round? flip this
 constexpr bool INVERT_STEERING = true;          // left/right wrong way round? flip this
@@ -106,30 +94,22 @@ void servoWrite(uint8_t port, float deg) {
 }
 // All functions live INSIDE the struct on purpose: the Arduino IDE's auto-prototypes break on functions that take a struct.
 struct Flipper {
-  uint8_t leftPort, rightPort; bool rightInverted; int leftTrim, rightTrim;
+  uint8_t leftPort, rightPort; bool rightInverted;
   int closedDeg, openDeg, startDeg, speedPct;
   float now, goal;                                      // logical angle in degrees
   int8_t cmd;                                           // -1 = start position, 0 = closed, 1 = open
   uint32_t movedAt;
-  bool releaseWhenIdle, released;
 
   void write() {
-    servoWrite(leftPort, now + leftTrim);
-    servoWrite(rightPort, (rightInverted ? 180 - now : now) + rightTrim);
+    servoWrite(leftPort, now);
+    servoWrite(rightPort, rightInverted ? 180 - now : now);
   }
   void command(int8_t c) {
     cmd = c;
     goal = c < 0 ? startDeg : c ? openDeg : closedDeg;
   }
-  void release() {                                      // no pulses: servo goes slack, no jitter
-    pulseUs(leftPort, 0); pulseUs(rightPort, 0); released = true;
-  }
   void update(float dt, bool wheelsQuiet) {
-    if (goal == now) {
-      if (releaseWhenIdle && !released && (uint32_t)(millis() - movedAt) >= FLIPPER_SETTLE_MS) release();
-      return;
-    }
-    released = false;
+    if (goal == now) return;
     if (WHEELS_WHILE_FLIPPING_PCT == 0 && !wheelsQuiet) return;   // wait until the wheels have stopped
     float speed = speedPct >= 100 ? 0 : FULL_SERVO_DPS * max(speedPct, 1) / 100.0f;   // 0 = no limit
     float step = speed > 0 ? speed * dt : 360.0f, d = goal - now;
@@ -139,15 +119,14 @@ struct Flipper {
   }
   bool busy() { return goal != now || (uint32_t)(millis() - movedAt) < FLIPPER_SETTLE_MS; }
 };
-Flipper V     = {V_LEFT_PORT, V_RIGHT_PORT, V_RIGHT_INVERTED, V_LEFT_TRIM_DEG, V_RIGHT_TRIM_DEG, V_CLOSED_DEG, V_OPEN_DEG, V_START_DEG, V_SPEED_PCT, 0, 0, -1, 0, V_RELEASE_WHEN_IDLE, false};
-Flipper PLATE = {PLATE_LEFT_PORT, PLATE_RIGHT_PORT, PLATE_RIGHT_INVERTED, PLATE_LEFT_TRIM_DEG, PLATE_RIGHT_TRIM_DEG, PLATE_CLOSED_DEG, PLATE_OPEN_DEG, PLATE_LOCKED_CLOSED ? PLATE_CLOSED_DEG : PLATE_START_DEG, PLATE_SPEED_PCT, 0, 0, -1, 0, PLATE_RELEASE_WHEN_IDLE, false};
+Flipper V     = {V_LEFT_PORT, V_RIGHT_PORT, V_RIGHT_INVERTED, V_CLOSED_DEG, V_OPEN_DEG, V_START_DEG, V_SPEED_PCT, 0, 0, -1, 0};
+Flipper PLATE = {PLATE_LEFT_PORT, PLATE_RIGHT_PORT, PLATE_RIGHT_INVERTED, PLATE_CLOSED_DEG, PLATE_OPEN_DEG, PLATE_START_DEG, PLATE_SPEED_PCT, 0, 0, -1, 0};
 
 uint32_t servoLastMs = 0;
 void updateFlippers() {
-  if ((uint32_t)(millis() - servoLastMs) < 20) return;   // one servo update per 20 ms PWM frame: smooth slow moves
   uint32_t t = millis(); float dt = min((t - servoLastMs) / 1000.0f, 0.1f); servoLastMs = t;
   bool quiet = (uint32_t)(t - lastWheelMs) >= WHEELS_STOPPED_MS;
-  V.update(dt, quiet); PLATE.update(dt, quiet);
+  V.update(dt, quiet); if (!PLATE_BLOCKED) PLATE.update(dt, quiet);
 }
 void homeFlippers() { V.command(-1); PLATE.command(-1); }      // start position
 
@@ -231,7 +210,7 @@ void handleController() {
 
   if (rtNew) { V.command(1); Serial.println("V OPEN"); }
   if (btnNew & BUTTON_SHOULDER_R) { V.command(0); Serial.println("V CLOSE"); }
-  if (!PLATE_LOCKED_CLOSED) {                             // flap locked closed -> LT / LB ignored
+  if (!PLATE_BLOCKED) {
     if (ltNew) { PLATE.command(1); Serial.println("PLATE OPEN"); }
     if (btnNew & BUTTON_SHOULDER_L) { PLATE.command(0); Serial.println("PLATE CLOSE"); }
   }
@@ -253,13 +232,12 @@ void setup() {
   for (uint8_t p : RIGHT_WHEELS) attachPort(p);
   for (uint8_t p = 7; p <= 11; p++) attachPort(p);
   drive(0, 0);
-  for (uint8_t p = 7; p <= 11; p++) {                                   // any unused servo port holds 90 degrees
-    if (PLATE_LOCKED_CLOSED && (p == PLATE_LEFT_PORT || p == PLATE_RIGHT_PORT)) pulseUs(p, 0);   // blocked: no signal ever
+  for (uint8_t p = 7; p <= 11; p++) {                                  // any unused servo port holds 90 degrees
+    if (PLATE_BLOCKED && (p == PLATE_LEFT_PORT || p == PLATE_RIGHT_PORT)) pulseUs(p, 0);   // plate pins: no signal ever
     else servoWrite(p, 90);
   }
-  homeFlippers(); V.now = V.goal; PLATE.now = PLATE.goal; V.write();
-  if (PLATE_LOCKED_CLOSED) PLATE.released = true; else PLATE.write();   // locked flap: never sent a single pulse
-  V.movedAt = PLATE.movedAt = millis();   // flippers start at their start position
+  homeFlippers(); V.now = V.goal; PLATE.now = PLATE.goal; V.write();   // flippers start at their start position
+  if (!PLATE_BLOCKED) PLATE.write();
   servoLastMs = millis();
   BP32.setup(&onConnected, &onDisconnected);
   BP32.enableVirtualDevice(false);
