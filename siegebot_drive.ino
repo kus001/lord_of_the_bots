@@ -39,8 +39,8 @@ constexpr int BOOST_CAP = 100, SLOW_CAP = 40;   // Y = boost, A = slow
 // servo goes slack and can't jitter. It wakes up again on the next open/close command.
 // Set false if the mechanism falls or springs back when the servo is slack.
 constexpr bool PLATE_RELEASE_WHEN_IDLE = true;   // ports 8 + 9 (the back servos)
-// true = the back flap (ports 8 + 9) is LOCKED CLOSED: it closes once at power-up, then the servos go slack and
-// LT / LB do nothing. Disarm / disconnect keep it closed too. Set false to use the flap again.
+// true = the back flap pins (ports 8 + 9) are BLOCKED: they never get any signal (pins held low), the servos stay
+// slack, and LT / LB do nothing. Close the flap by hand before power-up. Set false to use the flap again.
 constexpr bool PLATE_LOCKED_CLOSED = true;
 constexpr bool V_RELEASE_WHEN_IDLE = false;      // ports 10 + 11
 // --- Sticks ---
@@ -253,8 +253,12 @@ void setup() {
   for (uint8_t p : RIGHT_WHEELS) attachPort(p);
   for (uint8_t p = 7; p <= 11; p++) attachPort(p);
   drive(0, 0);
-  for (uint8_t p = 7; p <= 11; p++) servoWrite(p, 90);                // any unused servo port holds 90 degrees
-  homeFlippers(); V.now = V.goal; PLATE.now = PLATE.goal; V.write(); PLATE.write();
+  for (uint8_t p = 7; p <= 11; p++) {                                   // any unused servo port holds 90 degrees
+    if (PLATE_LOCKED_CLOSED && (p == PLATE_LEFT_PORT || p == PLATE_RIGHT_PORT)) pulseUs(p, 0);   // blocked: no signal ever
+    else servoWrite(p, 90);
+  }
+  homeFlippers(); V.now = V.goal; PLATE.now = PLATE.goal; V.write();
+  if (PLATE_LOCKED_CLOSED) PLATE.released = true; else PLATE.write();   // locked flap: never sent a single pulse
   V.movedAt = PLATE.movedAt = millis();   // flippers start at their start position
   servoLastMs = millis();
   BP32.setup(&onConnected, &onDisconnected);
